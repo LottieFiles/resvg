@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use super::Animation;
+use crate::Transform;
 
 /// A source stop for gradient animation.
 #[derive(Clone, Debug)]
@@ -32,6 +33,8 @@ pub struct GradientAnimation {
     pub(crate) focal_y_is_omitted: bool,
     pub(crate) source_stops: Vec<SourceStop>,
     pub(crate) source_indices: Vec<usize>,
+    pub(crate) own_transform: Transform,
+    pub(crate) to_user: Transform,
 }
 
 impl GradientAnimation {
@@ -43,6 +46,7 @@ impl GradientAnimation {
         focal_y_is_omitted: bool,
         source_stops: Vec<SourceStop>,
         source_indices: Vec<usize>,
+        own_transform: Transform,
     ) -> Self {
         Self {
             animations,
@@ -51,6 +55,8 @@ impl GradientAnimation {
             focal_y_is_omitted,
             source_stops,
             source_indices,
+            own_transform,
+            to_user: Transform::identity(),
         }
     }
 
@@ -72,6 +78,26 @@ impl GradientAnimation {
     /// Whether `fy` was absent after radial-gradient href resolution.
     pub fn focal_y_is_omitted(&self) -> bool {
         self.focal_y_is_omitted
+    }
+
+    /// The gradient's own static `gradientTransform`, which an animated one replaces or adds to.
+    pub fn own_transform(&self) -> Transform {
+        self.own_transform
+    }
+
+    /// What maps the gradient's space, transformed by its `gradientTransform`, to user space:
+    /// the bounding box of `objectBoundingBox` units, and a context element's transform.
+    /// The gradient's `transform` is this over `own_transform`.
+    pub fn to_user(&self) -> Transform {
+        self.to_user
+    }
+
+    /// The same animations on a gradient mapped by `transform` too.
+    pub(crate) fn mapped(&self, transform: Transform) -> Self {
+        Self {
+            to_user: self.to_user.post_concat(transform),
+            ..self.clone()
+        }
     }
 
     /// The source stops.

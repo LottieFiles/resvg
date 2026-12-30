@@ -886,7 +886,7 @@ fn process_context_paint(
                     spread_method: lg.spread_method,
                     stops: lg.stops.clone(),
                     #[cfg(feature = "animation")]
-                    animation: lg.base.animation.clone(),
+                    animation: mapped_animation(&lg.base, rev_transform),
                 },
             }));
         }
@@ -906,7 +906,7 @@ fn process_context_paint(
                     spread_method: rg.spread_method,
                     stops: rg.stops.clone(),
                     #[cfg(feature = "animation")]
-                    animation: rg.base.animation.clone(),
+                    animation: mapped_animation(&rg.base, rev_transform),
                 },
             }));
         }
@@ -987,6 +987,18 @@ fn process_text_decoration(style: &mut Option<TextDecorationStyle>, bbox: Rect, 
     }
 }
 
+/// The gradient's animations once `transform` maps the gradient too.
+#[cfg(feature = "animation")]
+fn mapped_animation(
+    gradient: &BaseGradient,
+    transform: Transform,
+) -> Option<Box<crate::tree::animation::GradientAnimation>> {
+    gradient
+        .animation
+        .as_ref()
+        .map(|animation| Box::new(animation.mapped(transform)))
+}
+
 impl Paint {
     fn to_user_coordinates(&mut self, bbox: Rect, cache: &mut Cache) -> Option<()> {
         let name = if matches!(self, Paint::Pattern(_)) {
@@ -1003,8 +1015,13 @@ impl Paint {
         match self {
             Paint::Color(_) => {} // unreachable
             Paint::LinearGradient(lg) => {
-                let transform = lg.transform.post_concat(Transform::from_bbox(bbox));
+                let bbox_transform = Transform::from_bbox(bbox);
+                let transform = lg.transform.post_concat(bbox_transform);
                 if let Some(lg) = Arc::get_mut(lg) {
+                    #[cfg(feature = "animation")]
+                    {
+                        lg.base.animation = mapped_animation(&lg.base, bbox_transform);
+                    }
                     lg.base.transform = transform;
                     lg.base.units = Units::UserSpaceOnUse;
                 } else {
@@ -1020,14 +1037,19 @@ impl Paint {
                             spread_method: lg.spread_method,
                             stops: lg.stops.clone(),
                             #[cfg(feature = "animation")]
-                            animation: lg.base.animation.clone(),
+                            animation: mapped_animation(&lg.base, bbox_transform),
                         },
                     });
                 }
             }
             Paint::RadialGradient(rg) => {
-                let transform = rg.transform.post_concat(Transform::from_bbox(bbox));
+                let bbox_transform = Transform::from_bbox(bbox);
+                let transform = rg.transform.post_concat(bbox_transform);
                 if let Some(rg) = Arc::get_mut(rg) {
+                    #[cfg(feature = "animation")]
+                    {
+                        rg.base.animation = mapped_animation(&rg.base, bbox_transform);
+                    }
                     rg.base.transform = transform;
                     rg.base.units = Units::UserSpaceOnUse;
                 } else {
@@ -1045,7 +1067,7 @@ impl Paint {
                             spread_method: rg.spread_method,
                             stops: rg.stops.clone(),
                             #[cfg(feature = "animation")]
-                            animation: rg.base.animation.clone(),
+                            animation: mapped_animation(&rg.base, bbox_transform),
                         },
                     });
                 }

@@ -759,14 +759,14 @@ fn convert_animated_radial<'a>(
         )));
     }
 
-    let transform = overrides
-        .as_ref()
-        .and_then(|overrides| {
-            overrides
-                .transform
-                .map(|transform| gradient.transform().pre_concat(transform))
-        })
-        .unwrap_or_else(|| gradient.transform());
+    let transform = overrides.as_ref().map_or_else(
+        || gradient.transform(),
+        |overrides| {
+            animation
+                .to_user()
+                .pre_concat(overrides.transform_over(animation.own_transform()))
+        },
+    );
     let (mode, points) = convert_base_gradient(gradient, opacity, sample)?;
 
     tiny_skia::RadialGradient::new(
@@ -896,16 +896,16 @@ fn radial_geometry(
     geometry
 }
 
-/// The effective gradient transform: a sampled `gradientTransform` replaces the
-/// static one, as an animated node transform replaces its base.
+/// The effective gradient transform: a sampled `gradientTransform` replaces or adds to the
+/// gradient's own, as an animated node transform does its base, and is mapped to user space.
 #[cfg(feature = "animation")]
 fn gradient_transform(gradient: &usvg::BaseGradient, time: Option<f32>) -> tiny_skia::Transform {
     time.zip(gradient.animation())
-        .map(|(t, animation)| sample_animation_list(animation.animations(), t))
-        .and_then(|overrides| {
-            overrides
-                .transform
-                .map(|transform| gradient.transform().pre_concat(transform))
+        .map(|(t, animation)| {
+            let overrides = sample_animation_list(animation.animations(), t);
+            animation
+                .to_user()
+                .pre_concat(overrides.transform_over(animation.own_transform()))
         })
         .unwrap_or_else(|| gradient.transform())
 }

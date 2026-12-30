@@ -98,6 +98,7 @@ pub(crate) fn preserve_animated_gradient(
             focal_y_is_omitted,
             source_stops,
             source_indices,
+            transform,
         ))),
     };
 
