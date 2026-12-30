@@ -2115,6 +2115,42 @@ impl Group {
         }
     }
 
+    /// Moves this group and everything in it on the canvas.
+    #[cfg(feature = "animation")]
+    pub(crate) fn translate_abs(&mut self, ts: Transform) {
+        fn translate(rect: &mut Rect, ts: Transform) {
+            *rect = rect.transform(ts).unwrap_or(*rect);
+        }
+
+        self.abs_transform = self.abs_transform.post_concat(ts);
+        translate(&mut self.abs_bounding_box, ts);
+        translate(&mut self.abs_stroke_bounding_box, ts);
+        let layer = &mut self.abs_layer_bounding_box;
+        *layer = layer.transform(ts).unwrap_or(*layer);
+
+        for child in &mut self.children {
+            match child {
+                Node::Group(group) => group.translate_abs(ts),
+                Node::Path(path) => {
+                    path.abs_transform = path.abs_transform.post_concat(ts);
+                    translate(&mut path.abs_bounding_box, ts);
+                    translate(&mut path.abs_stroke_bounding_box, ts);
+                }
+                Node::Image(image) => {
+                    image.abs_transform = image.abs_transform.post_concat(ts);
+                    let bbox = &mut image.abs_bounding_box;
+                    *bbox = bbox.transform(ts).unwrap_or(*bbox);
+                }
+                Node::Text(text) => {
+                    text.abs_transform = text.abs_transform.post_concat(ts);
+                    translate(&mut text.abs_bounding_box, ts);
+                    translate(&mut text.abs_stroke_bounding_box, ts);
+                    text.flattened.translate_abs(ts);
+                }
+            }
+        }
+    }
+
     pub(crate) fn calculate_object_bbox(&mut self) -> Option<NonZeroRect> {
         let mut bbox = BBox::default();
         for child in &self.children {

@@ -18,6 +18,8 @@ mod geometry_units;
 mod malformed_path;
 #[path = "animation/robustness.rs"]
 mod robustness;
+#[path = "animation/static_transform.rs"]
+mod static_transform;
 #[path = "animation/warnings.rs"]
 mod warnings;
 

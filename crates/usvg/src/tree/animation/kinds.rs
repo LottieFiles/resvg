@@ -4,8 +4,7 @@
 use crate::{FillRule, LineCap, LineJoin, NonZeroRect, NormalizedF32, Opacity, StrokeMiterlimit};
 
 use super::{
-    CssBox, CssOrigin, CssOriginBounds, Easing, MotionTrack, OriginComponent, PathTrack, Timing,
-    Track, TransformFunction,
+    CssOrigin, CssOriginBounds, Easing, MotionTrack, PathTrack, Timing, Track, TransformFunction,
 };
 
 /// The source of an animation — SMIL or CSS.
@@ -233,19 +232,7 @@ impl Animation {
         let AnimationKind::Transform(track) = &mut self.kind else {
             return;
         };
-        // css-transforms `transform-box`: fill/stroke boxes sit at the
-        // element's bounding box corner, but the view-box reference box is
-        // positioned at the origin of the coordinate system the viewBox
-        // establishes — not at the viewBox min corner.
-        let (base_x, base_y, extent) = match origin.box_ {
-            CssBox::Stroke => (bounds.stroke.x(), bounds.stroke.y(), bounds.stroke),
-            CssBox::Content | CssBox::Border | CssBox::Fill => {
-                (bounds.fill.x(), bounds.fill.y(), bounds.fill)
-            }
-            CssBox::View => (0.0, 0.0, bounds.view),
-        };
-        let x = resolve_origin_component(origin.x, base_x, extent.width());
-        let y = resolve_origin_component(origin.y, base_y, extent.height());
+        let (x, y) = origin.resolve(bounds);
         for keyframe in &mut track.keyframes {
             let mut functions = Vec::with_capacity(keyframe.value.len() + 2);
             functions.push(TransformFunction::Translate(x, y));
@@ -297,13 +284,5 @@ impl Animation {
     /// animation with an indefinite simple duration contributes `None`.
     pub(crate) fn one_loop_end(&self) -> Option<f32> {
         self.timing.one_loop_end()
-    }
-}
-
-fn resolve_origin_component(component: OriginComponent, offset: f32, extent: f32) -> f32 {
-    match component {
-        OriginComponent::Length(value) => offset + value,
-        OriginComponent::Percent(value) => offset + extent * value / 100.0,
-        OriginComponent::Absolute(value) => value,
     }
 }

@@ -9,7 +9,7 @@
 //! converted into typed animations.
 
 mod bake;
-mod convert;
+pub(crate) mod convert;
 mod declarations;
 mod keyframes;
 mod scanner;

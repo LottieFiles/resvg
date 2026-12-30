@@ -407,6 +407,15 @@ pub(crate) fn parse_svg_element<'input>(
                 insert_attribute(aid, val, imp);
                 return;
             }
+
+            if aid == AId::Transform {
+                if let Some(attribute) =
+                    crate::parser::animation::css::convert::transform_to_attribute(val)
+                {
+                    insert_attribute(aid, &attribute, imp);
+                    return;
+                }
+            }
         }
 
         if declaration.name == "marker" {

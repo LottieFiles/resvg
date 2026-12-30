@@ -41,7 +41,7 @@ pub(crate) fn convert(
     ));
 
     // We require an original transformation to setup 'clipPath'.
-    let mut orig_ts = node.resolve_transform(AId::Transform, state);
+    let mut orig_ts = node.resolve_element_transform(state);
     let mut new_ts = Transform::default();
 
     {

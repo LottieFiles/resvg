@@ -28,6 +28,30 @@ pub(super) fn parse_transform_functions(value: &str) -> Option<Vec<TransformFunc
     (!functions.is_empty()).then_some(functions)
 }
 
+/// A CSS `transform` value in the syntax of the SVG attribute, which has no units and fewer
+/// functions; `None` when it can't be parsed as CSS.
+pub(crate) fn transform_to_attribute(value: &str) -> Option<String> {
+    let functions = parse_transform_functions(value)?;
+    let functions: Vec<String> = functions
+        .into_iter()
+        .map(|function| match function {
+            TransformFunction::Matrix(a, b, c, d, e, f) => {
+                format!("matrix({a}, {b}, {c}, {d}, {e}, {f})")
+            }
+            TransformFunction::Translate(x, y) => format!("translate({x}, {y})"),
+            TransformFunction::TranslateX(x) => format!("translate({x}, 0)"),
+            TransformFunction::TranslateY(y) => format!("translate(0, {y})"),
+            TransformFunction::Scale(x, y) => format!("scale({x}, {y})"),
+            TransformFunction::ScaleX(x) => format!("scale({x}, 1)"),
+            TransformFunction::ScaleY(y) => format!("scale(1, {y})"),
+            TransformFunction::Rotate(angle) => format!("rotate({angle})"),
+            TransformFunction::SkewX(angle) => format!("skewX({angle})"),
+            TransformFunction::SkewY(angle) => format!("skewY({angle})"),
+        })
+        .collect();
+    Some(functions.join(" "))
+}
+
 fn parse_transform_function(name: &str, arguments: &str) -> Option<TransformFunction> {
     let arguments: Vec<&str> = arguments
         .split(',')
@@ -68,7 +92,7 @@ fn parse_transform_function(name: &str, arguments: &str) -> Option<TransformFunc
         TransformFunction::ScaleX(parse_finite(single(&arguments)?)?)
     } else if name.eq_ignore_ascii_case("scaley") {
         TransformFunction::ScaleY(parse_finite(single(&arguments)?)?)
-    } else if name.eq_ignore_ascii_case("rotate") {
+    } else if name.eq_ignore_ascii_case("rotate") || name.eq_ignore_ascii_case("rotatez") {
         TransformFunction::Rotate(parse_angle(single(&arguments)?)?)
     } else if name.eq_ignore_ascii_case("skewx") {
         TransformFunction::SkewX(parse_angle(single(&arguments)?)?)

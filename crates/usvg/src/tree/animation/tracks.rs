@@ -109,6 +109,33 @@ impl CssOrigin {
     pub(crate) fn new(x: OriginComponent, y: OriginComponent, box_: CssBox) -> Self {
         Self { x, y, box_ }
     }
+
+    /// The point this origin is at.
+    ///
+    /// css-transforms `transform-box`: fill/stroke boxes sit at the
+    /// element's bounding box corner, but the view-box reference box is
+    /// positioned at the origin of the coordinate system the viewBox
+    /// establishes, not at the viewBox min corner.
+    pub(crate) fn resolve(self, bounds: CssOriginBounds) -> (f32, f32) {
+        let (base_x, base_y, extent) = match self.box_ {
+            CssBox::Stroke => (bounds.stroke.x(), bounds.stroke.y(), bounds.stroke),
+            CssBox::Content | CssBox::Border | CssBox::Fill => {
+                (bounds.fill.x(), bounds.fill.y(), bounds.fill)
+            }
+            CssBox::View => (0.0, 0.0, bounds.view),
+        };
+        (
+            resolve_origin_component(self.x, base_x, extent.width()),
+            resolve_origin_component(self.y, base_y, extent.height()),
+        )
+    }
+}
+
+fn resolve_origin_component(component: OriginComponent, offset: f32, extent: f32) -> f32 {
+    match component {
+        OriginComponent::Length(value) => offset + value,
+        OriginComponent::Percent(value) => offset + extent * value / 100.0,
+    }
 }
 
 /// A transform-origin component after non-percent lengths are resolved.
@@ -116,7 +143,6 @@ impl CssOrigin {
 pub(crate) enum OriginComponent {
     Length(f32),
     Percent(f32),
-    Absolute(f32),
 }
 
 /// The static bounds selector needed while baking a CSS transform origin.

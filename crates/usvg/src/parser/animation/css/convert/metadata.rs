@@ -10,7 +10,7 @@ use crate::tree::animation::{
 use super::super::scanner::split_top_level;
 use super::timing::{parse_finite, strip_suffix_ci};
 
-pub(super) fn read_transform_origin(node: SvgNode, state: &converter::State) -> CssOrigin {
+pub(crate) fn read_transform_origin(node: SvgNode, state: &converter::State) -> CssOrigin {
     match node.try_attribute::<svgtypes::TransformOrigin>(AId::TransformOrigin) {
         Some(origin) => CssOrigin::new(
             origin_component(origin.x_offset, node, state),
@@ -18,8 +18,8 @@ pub(super) fn read_transform_origin(node: SvgNode, state: &converter::State) -> 
             read_transform_box(node),
         ),
         None => CssOrigin::new(
-            OriginComponent::Absolute(0.0),
-            OriginComponent::Absolute(0.0),
+            OriginComponent::Length(0.0),
+            OriginComponent::Length(0.0),
             read_transform_box(node),
         ),
     }

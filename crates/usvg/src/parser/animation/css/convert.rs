@@ -7,17 +7,19 @@ use crate::NormalizedF32;
 use crate::parser::svgtree::{AId, Document, EId, SvgNode};
 use crate::tree::animation::{
     Accumulate, Additive, Animation, AnimationKind, AnimationSource, CalcMode, CssOrigin, Easing,
-    Keyframe, Timing, TimingFunction, Track,
+    Keyframe, Timing, TimingFunction, Track, TransformFunction,
 };
 
+pub(crate) use self::metadata::read_transform_origin;
 use self::metadata::{
     bake_timing, cycle, is_paused, longhand_list, parse_direction, parse_fill_mode,
-    parse_iterations, parse_time, read_transform_origin, split_list,
+    parse_iterations, parse_time, split_list,
 };
 use self::path::build_css_path_track;
 use self::timing::EASE;
 pub(crate) use self::timing::parse_timing_function;
 use self::transform::parse_transform_functions;
+pub(crate) use self::transform::transform_to_attribute;
 use self::values::{
     parse_css_color, parse_css_opacity, parse_css_stroke_dashoffset, parse_css_stroke_width,
 };
@@ -168,10 +170,11 @@ fn build_property_animation(
     let mut easing = easing.clone();
     let kind = match css_property {
         CssProperty::Transform => {
-            let keyframes = typed_keyframes(&entries, parse_transform_functions);
+            let mut keyframes = typed_keyframes(&entries, parse_transform_functions);
             if keyframes.is_empty() {
                 return None;
             }
+            add_static_transform_edges(node, &mut keyframes);
             AnimationKind::Transform(Track::new(keyframes))
         }
         CssProperty::Opacity => AnimationKind::Opacity(build_track(&entries, parse_css_opacity)?),
@@ -315,6 +318,41 @@ fn typed_keyframes<T: Clone>(
             ))
         })
         .collect()
+}
+
+/// Adds the `0%`/`100%` keyframes a `transform` rule omits from the element's own `transform`.
+///
+/// Its functions interpolate with the others about the same origin, which the
+/// matrix a sampler knows them as doesn't. Under several animations the
+/// underlying value may be another animation's, so it is left to the sampler.
+fn add_static_transform_edges(
+    node: SvgNode,
+    keyframes: &mut Vec<Keyframe<Vec<TransformFunction>>>,
+) {
+    let names = node.attribute::<&str>(AId::AnimationName);
+    if names.is_none_or(|names| split_list(names).len() != 1) {
+        return;
+    }
+    let Some(functions) = node
+        .attribute::<&str>(AId::Transform)
+        .and_then(parse_transform_functions)
+    else {
+        return;
+    };
+
+    let edge = |offset| Keyframe::new(offset, functions.clone(), None);
+    if keyframes
+        .first()
+        .is_some_and(|first| first.offset() > NormalizedF32::ZERO)
+    {
+        keyframes.insert(0, edge(NormalizedF32::ZERO));
+    }
+    if keyframes
+        .last()
+        .is_some_and(|last| last.offset() < NormalizedF32::ONE)
+    {
+        keyframes.push(edge(NormalizedF32::ONE));
+    }
 }
 
 /// Returns whether a winning `!important` static declaration suppresses the

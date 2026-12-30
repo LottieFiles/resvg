@@ -6,6 +6,8 @@ use std::hash::{Hash, Hasher};
 use std::str::FromStr;
 use std::sync::Arc;
 
+#[cfg(feature = "animation")]
+use crate::tree::animation::{CssBox, CssOrigin, CssOriginBounds};
 #[cfg(feature = "text")]
 use fontdb::Database;
 #[cfg(feature = "text")]
@@ -868,7 +870,7 @@ pub(crate) fn convert_group(
         Opacity::ONE
     };
 
-    let transform = node.resolve_transform(AId::Transform, state);
+    let transform = node.resolve_element_transform(state);
     let blend_mode: BlendMode = node.attribute(AId::MixBlendMode).unwrap_or_default();
     let isolation: Isolation = node.attribute(AId::Isolation).unwrap_or_default();
     let isolate = isolation == Isolation::Isolate;
@@ -908,6 +910,10 @@ pub(crate) fn convert_group(
 
     #[cfg(feature = "animation")]
     {
+        if let Some(origin) = node.element_box_origin(state) {
+            g.move_transform_origin(origin, transform, parent.abs_transform, state);
+        }
+
         let animations = super::animation::collect::wrapper_animations(node, state, cache);
         if !animations.is_empty() {
             let mut animation = NodeAnimation::new(
@@ -1270,7 +1276,71 @@ pub fn svg_paint_order_to_usvg(order: svgtypes::PaintOrder) -> PaintOrder {
     }
 }
 
+#[cfg(feature = "animation")]
+impl Group {
+    /// Turns the `transform` this group has about `origin`, which is relative to
+    /// a box that is known only once the group has its children.
+    fn move_transform_origin(
+        &mut self,
+        origin: CssOrigin,
+        transform: Transform,
+        parent_abs_transform: Transform,
+        state: &State,
+    ) {
+        self.calculate_bounding_boxes();
+        let bounds = CssOriginBounds::new(
+            self.bounding_box,
+            self.stroke_bounding_box,
+            state.view_box.to_rect(),
+        );
+        let (x, y) = origin.resolve(bounds);
+        let dx = x - (transform.sx * x + transform.kx * y);
+        let dy = y - (transform.ky * x + transform.sy * y);
+        self.transform = self.transform.post_translate(dx, dy);
+
+        let abs = parent_abs_transform;
+        self.translate_abs(Transform::from_translate(
+            abs.sx * dx + abs.kx * dy,
+            abs.ky * dx + abs.sy * dy,
+        ));
+    }
+}
+
 impl SvgNode<'_, '_> {
+    /// Resolves the `transform` of an element that becomes a group.
+    ///
+    /// Leaves out an origin that [`convert_group`] has to add.
+    pub(crate) fn resolve_element_transform(&self, state: &State) -> Transform {
+        #[cfg(feature = "animation")]
+        if self.element_box_origin(state).is_some() {
+            return self.attribute(AId::Transform).unwrap_or_default();
+        }
+
+        self.resolve_transform(AId::Transform, state)
+    }
+
+    /// The origin of a `transform` when it is relative to the element's own box.
+    #[cfg(feature = "animation")]
+    fn element_box_origin(&self, state: &State) -> Option<CssOrigin> {
+        if !self.has_attribute(AId::Transform) || !self.has_attribute(AId::TransformBox) {
+            return None;
+        }
+
+        // These keep their transform on a group of their own.
+        let is_viewport = |node: &SvgNode| matches!(node.tag_name(), Some(EId::Svg | EId::Symbol));
+        if is_viewport(self)
+            || (self.tag_name() == Some(EId::Use)
+                && self
+                    .first_child()
+                    .is_some_and(|child| child.tag_name() == Some(EId::Symbol)))
+        {
+            return None;
+        }
+
+        let origin = super::animation::css::convert::read_transform_origin(*self, state);
+        (!matches!(origin.box_, CssBox::View)).then_some(origin)
+    }
+
     pub(crate) fn resolve_transform(&self, transform_aid: AId, state: &State) -> Transform {
         let mut transform: Transform = self.attribute(transform_aid).unwrap_or_default();
         let transform_origin: Option<TransformOrigin> = self.attribute(AId::TransformOrigin);
