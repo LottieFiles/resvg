@@ -39,6 +39,7 @@ line
 linearGradient
 marker
 mask
+mpath
 path
 pattern
 polygon

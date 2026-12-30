@@ -7,72 +7,142 @@ use tiny_skia_path::Path;
 
 use super::timing::{parse_key_splines, parse_number, splines_in_range};
 use crate::NormalizedF32;
-use crate::parser::svgtree::{AId, SvgNode};
+use crate::parser::svgtree::{AId, EId, SvgNode};
 use crate::tree::animation::{AnimationKind, CalcMode, Easing, MotionRotate, MotionTrack};
 
 /// Parses an `<animateMotion>` element into a motion animation.
 ///
-/// Only the `path` attribute form is supported. The `<mpath>` child form and the
-/// `values`/`from`/`to`/`by` forms are dropped with a warning.
+/// The path is an `<mpath>` child's, else the `path` attribute's, else the points of
+/// `values`/`from`/`to`/`by` joined by lines.
 pub(crate) fn parse_animate_motion(node: SvgNode) -> Option<(AnimationKind, Easing)> {
-    // The value-list forms are not supported.
-    if node.has_attribute(AId::Values)
-        || node.has_attribute(AId::From)
-        || node.has_attribute(AId::To)
-        || node.has_attribute(AId::By)
-    {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::UnsupportedMotionForm,
-            None,
-        );
-        return None;
-    }
+    let report = |code| crate::parser::animation::report::report(code, None);
 
-    // `<mpath>` is an unknown element and is dropped during parsing, so its
-    // presence surfaces here as a missing `path` attribute.
-    let Some(path_data) = node.attribute::<&str>(AId::Path) else {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::UnsupportedMotionForm,
-            None,
-        );
-        return None;
+    let mpath = node
+        .children()
+        .find(|child| child.tag_name() == Some(EId::Mpath));
+    let path_data = match mpath {
+        Some(mpath) => {
+            let data = mpath
+                .try_attribute::<SvgNode>(AId::Href)
+                .filter(|target| target.tag_name() == Some(EId::Path))
+                .and_then(|target| target.attribute::<&str>(AId::D));
+            if data.is_none() {
+                report(crate::AnimationWarningCode::InvalidMotionPath);
+                return None;
+            }
+            data
+        }
+        None => node.attribute::<&str>(AId::Path),
+    };
+    let Some(path_data) = path_data else {
+        return parse_motion_points(node);
     };
 
     let Some(path) = parse_motion_path(path_data) else {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::InvalidMotionPath,
-            None,
-        );
+        report(crate::AnimationWarningCode::InvalidMotionPath);
         return None;
     };
 
     let easing = parse_easing(node)?;
 
-    let key_points = match parse_key_points(node) {
-        Ok(points) => points,
-        Err(()) => {
-            crate::parser::animation::report::report(
-                crate::AnimationWarningCode::InvalidMotionPath,
-                None,
-            );
-            return None;
-        }
+    let Ok(key_points) = parse_key_points(node) else {
+        report(crate::AnimationWarningCode::InvalidMotionPath);
+        return None;
     };
 
     // When `keyPoints` is present it must have exactly as many values as `keyTimes`.
     if let Some(points) = &key_points {
         let key_times_len = easing.key_times().map_or(0, |t| t.len());
         if points.len() != key_times_len {
-            crate::parser::animation::report::report(
-                crate::AnimationWarningCode::InvalidMotionPath,
-                None,
-            );
+            report(crate::AnimationWarningCode::InvalidMotionPath);
             return None;
         }
     }
 
     let track = MotionTrack::new(path, key_points, parse_rotate(node));
     Some((AnimationKind::Motion(track), easing))
+}
+
+/// A motion through the points of `values`, or from `from` (the element's place without one) to
+/// `to` or by `by`: lines between them, each point reached at its key time.
+fn parse_motion_points(node: SvgNode) -> Option<(AnimationKind, Easing)> {
+    let report = |code| crate::parser::animation::report::report(code, None);
+    let point = |aid| node.attribute::<&str>(aid).map(parse_point);
+
+    let points = if let Some(values) = node.attribute::<&str>(AId::Values) {
+        values
+            .split(';')
+            .filter(|value| !value.trim().is_empty())
+            .map(parse_point)
+            .collect::<Option<Vec<_>>>()
+    } else {
+        let from = point(AId::From).unwrap_or(Some((0.0, 0.0)));
+        match (point(AId::To), point(AId::By)) {
+            (Some(to), _) => from.zip(to).map(|(from, to)| vec![from, to]),
+            (None, Some(by)) => from
+                .zip(by)
+                .map(|(from, by)| vec![from, (from.0 + by.0, from.1 + by.1)]),
+            (None, None) => {
+                report(crate::AnimationWarningCode::UnsupportedMotionForm);
+                return None;
+            }
+        }
+    };
+
+    // How far along the path each point is.
+    let mut lengths = vec![0.0f32];
+    let mut builder = tiny_skia_path::PathBuilder::new();
+    for (index, &(x, y)) in points.iter().flatten().enumerate() {
+        if index == 0 {
+            builder.move_to(x, y);
+        } else {
+            let (from_x, from_y) = points.as_ref()?[index - 1];
+            lengths.push(lengths[index - 1] + (x - from_x).hypot(y - from_y));
+            builder.line_to(x, y);
+        }
+    }
+    let total = *lengths.last()?;
+    let (true, Some(path)) = (total > 0.0 && total.is_finite(), builder.finish()) else {
+        report(crate::AnimationWarningCode::InvalidMotionPath);
+        return None;
+    };
+
+    let easing = super::timing::parse_easing(node, lengths.len())?;
+    // A paced motion keeps one speed along the path whatever its points.
+    let key_points = (!matches!(easing.calc_mode(), CalcMode::Paced)).then(|| {
+        lengths
+            .iter()
+            .map(|length| NormalizedF32::new_clamped(length / total))
+            .collect::<Vec<_>>()
+    });
+    let easing = match (&key_points, easing.key_times()) {
+        (Some(points), None) => {
+            let last = (points.len() - 1) as f32;
+            let times = (0..points.len())
+                .map(|index| NormalizedF32::new_clamped(index as f32 / last))
+                .collect();
+            Easing::new(
+                easing.calc_mode(),
+                Some(times),
+                easing.key_splines().map(<[_]>::to_vec),
+            )
+        }
+        _ => easing,
+    };
+    let track = MotionTrack::new(Arc::new(path), key_points, parse_rotate(node));
+    Some((AnimationKind::Motion(track), easing))
+}
+
+/// Parses a coordinate pair, `x,y` or `x y`.
+fn parse_point(value: &str) -> Option<(f32, f32)> {
+    let mut numbers = value
+        .split(|c: char| c == ',' || c.is_ascii_whitespace())
+        .filter(|number| !number.is_empty())
+        .map(parse_number);
+    match (numbers.next(), numbers.next(), numbers.next()) {
+        (Some(Some(x)), Some(Some(y)), None) => Some((x, y)),
+        _ => None,
+    }
 }
 
 /// Parses the `path` attribute into a `tiny_skia_path::Path`.
@@ -207,7 +277,7 @@ fn parse_key_times(node: SvgNode) -> Option<Vec<NormalizedF32>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser::svgtree::{Document, EId};
+    use crate::parser::svgtree::Document;
 
     fn with_motion<R>(svg: &str, f: impl FnOnce(SvgNode) -> R) -> R {
         let xml = roxmltree::Document::parse(svg).unwrap();
@@ -243,40 +313,69 @@ mod tests {
         });
     }
 
-    #[test]
-    fn mpath_child_is_unsupported() {
-        let svg = format!(
-            "<svg xmlns='{NS}' xmlns:xlink='http://www.w3.org/1999/xlink'><rect>\
-             <animateMotion><mpath xlink:href='#p'/></animateMotion>\
-             </rect></svg>"
-        );
-        with_motion(&svg, |node| {
-            assert!(parse_animate_motion(node).is_none());
-        });
+    /// The path's points and key points of the first motion in `svg`.
+    fn motion(svg: &str) -> Option<(Vec<(f32, f32)>, Option<Vec<f32>>)> {
+        with_motion(svg, |node| {
+            let (AnimationKind::Motion(track), _) = parse_animate_motion(node)? else {
+                panic!("expected a motion animation");
+            };
+            Some((
+                track.path().points().iter().map(|p| (p.x, p.y)).collect(),
+                track
+                    .key_points()
+                    .map(|points| points.iter().map(|point| point.get()).collect()),
+            ))
+        })
     }
 
     #[test]
-    fn values_form_is_unsupported() {
-        let svg = format!(
-            "<svg xmlns='{NS}'><rect>\
-             <animateMotion values='0,0;10,10' dur='1s'/>\
-             </rect></svg>"
-        );
-        with_motion(&svg, |node| {
-            assert!(parse_animate_motion(node).is_none());
-        });
+    fn mpath_child_overrides_the_path_attribute() {
+        for (id, expected) in [
+            ("p", Some((vec![(1.0, 2.0), (3.0, 4.0)], None))),
+            ("missing", None),
+        ] {
+            let svg = format!(
+                "<svg xmlns='{NS}' xmlns:xlink='http://www.w3.org/1999/xlink'><rect>\
+                 <animateMotion path='M9 9 L8 8'><mpath xlink:href='#{id}'/></animateMotion>\
+                 </rect><path id='p' d='M1 2 L3 4'/></svg>"
+            );
+            assert_eq!(motion(&svg), expected, "{id}");
+        }
     }
 
     #[test]
-    fn from_to_form_is_unsupported() {
-        let svg = format!(
-            "<svg xmlns='{NS}'><rect>\
-             <animateMotion from='0,0' to='10,10' dur='1s'/>\
-             </rect></svg>"
-        );
-        with_motion(&svg, |node| {
-            assert!(parse_animate_motion(node).is_none());
-        });
+    fn points_are_joined_by_lines_and_reached_at_their_key_times() {
+        let start = (0.0, 0.0);
+        for (attributes, points, key_points) in [
+            (
+                "values='0,0;30 0;30,10' calcMode='linear'",
+                vec![start, (30.0, 0.0), (30.0, 10.0)],
+                Some(vec![0.0, 0.75, 1.0]),
+            ),
+            (
+                "values='0,0;30 0;30,10'",
+                vec![start, (30.0, 0.0), (30.0, 10.0)],
+                None,
+            ),
+            ("from='1,1' to='4,5'", vec![(1.0, 1.0), (4.0, 5.0)], None),
+            ("from='1,1' by='3,4'", vec![(1.0, 1.0), (4.0, 5.0)], None),
+            ("to='3,4'", vec![start, (3.0, 4.0)], None),
+        ] {
+            let svg = format!(
+                "<svg xmlns='{NS}'><rect><animateMotion {attributes} dur='1s'/></rect></svg>"
+            );
+            assert_eq!(motion(&svg), Some((points, key_points)), "{attributes}");
+        }
+    }
+
+    #[test]
+    fn a_motion_without_a_path_or_two_places_is_invalid() {
+        for attributes in ["", "from='1,1'", "values='1,1;x'", "values='5,5;5,5'"] {
+            let svg = format!(
+                "<svg xmlns='{NS}'><rect><animateMotion {attributes} dur='1s'/></rect></svg>"
+            );
+            assert_eq!(motion(&svg), None, "{attributes}");
+        }
     }
 
     #[test]
