@@ -12,20 +12,20 @@ use crate::tree::animation::{AnimationKind, CalcMode, Easing, MotionRotate, Moti
 
 /// Parses an `<animateMotion>` element into a motion animation.
 ///
-/// The path is an `<mpath>` child's, else the `path` attribute's, else the points of
-/// `values`/`from`/`to`/`by` joined by lines.
+/// The path is the `d` of the `<path>` the first `<mpath>` child names, in the animated element's
+/// user space, else the `path` attribute's, else the points of `values`/`from`/`to`/`by` joined by
+/// lines.
 pub(crate) fn parse_animate_motion(node: SvgNode) -> Option<(AnimationKind, Easing)> {
     let report = |code| crate::parser::animation::report::report(code, None);
 
-    let mpath = node
+    let mpath_target = node
         .children()
-        .find(|child| child.tag_name() == Some(EId::Mpath));
-    let path_data = match mpath {
-        Some(mpath) => {
-            let data = mpath
-                .try_attribute::<SvgNode>(AId::Href)
-                .filter(|target| target.tag_name() == Some(EId::Path))
-                .and_then(|target| target.attribute::<&str>(AId::D));
+        .find(|child| child.tag_name() == Some(EId::Mpath))
+        .and_then(|mpath| mpath.try_attribute::<SvgNode>(AId::Href))
+        .filter(|target| target.tag_name() == Some(EId::Path));
+    let path_data = match mpath_target {
+        Some(target) => {
+            let data = target.attribute::<&str>(AId::D);
             if data.is_none() {
                 report(crate::AnimationWarningCode::InvalidMotionPath);
                 return None;
@@ -329,18 +329,98 @@ mod tests {
     }
 
     #[test]
-    fn mpath_child_overrides_the_path_attribute() {
-        for (id, expected) in [
-            ("p", Some((vec![(1.0, 2.0), (3.0, 4.0)], None))),
-            ("missing", None),
+    fn mpath_child_overrides_the_path_attribute_and_values() {
+        let path = Some((vec![(1.0, 2.0), (3.0, 4.0)], None));
+        for (attributes, mpath) in [
+            ("path='M9 9 L8 8'", "xlink:href='#p'"),
+            ("path='M9 9 L8 8'", "href='#p'"),
+            ("values='9,9;8,8'", "href='#p'"),
+            ("", "href='#late'"),
         ] {
             let svg = format!(
                 "<svg xmlns='{NS}' xmlns:xlink='http://www.w3.org/1999/xlink'><rect>\
-                 <animateMotion path='M9 9 L8 8'><mpath xlink:href='#{id}'/></animateMotion>\
-                 </rect><path id='p' d='M1 2 L3 4'/></svg>"
+                 <animateMotion {attributes} dur='1s'><mpath {mpath}/></animateMotion>\
+                 </rect><path id='p' d='M1 2 L3 4'/><path id='late' d='M1 2 L3 4'/></svg>"
             );
-            assert_eq!(motion(&svg), expected, "{id}");
+            assert_eq!(motion(&svg), path, "{attributes} {mpath}");
         }
+    }
+
+    #[test]
+    fn mpath_ignores_the_transform_of_the_path_it_names() {
+        let svg = format!(
+            "<svg xmlns='{NS}'><rect>\
+             <animateMotion dur='1s'><mpath href='#p'/></animateMotion>\
+             </rect><g transform='translate(5 5)'>\
+             <path id='p' d='M1 2 L3 4' transform='scale(2)'/></g></svg>"
+        );
+        assert_eq!(motion(&svg), Some((vec![(1.0, 2.0), (3.0, 4.0)], None)));
+    }
+
+    #[test]
+    fn mpath_without_a_path_to_name_leaves_the_motion_to_the_attributes() {
+        let attribute_path = Some((vec![(9.0, 9.0), (8.0, 8.0)], None));
+        for (mpath, expected) in [
+            ("href='#missing'", attribute_path.clone()),
+            ("href='#c'", attribute_path.clone()),
+            ("", attribute_path),
+        ] {
+            let svg = format!(
+                "<svg xmlns='{NS}'><rect>\
+                 <animateMotion path='M9 9 L8 8' dur='1s'><mpath {mpath}/></animateMotion>\
+                 </rect><circle id='c' r='5'/></svg>"
+            );
+            assert_eq!(motion(&svg), expected, "{mpath}");
+        }
+
+        let alone = format!(
+            "<svg xmlns='{NS}'><rect><animateMotion dur='1s'><mpath href='#missing'/></animateMotion></rect></svg>"
+        );
+        assert_eq!(motion(&alone), None);
+    }
+
+    #[test]
+    fn only_the_first_mpath_names_the_path() {
+        let svg = format!(
+            "<svg xmlns='{NS}'><rect>\
+             <animateMotion path='M9 9 L8 8' dur='1s'>\
+             <mpath href='#missing'/><mpath href='#p'/></animateMotion>\
+             </rect><path id='p' d='M1 2 L3 4'/></svg>"
+        );
+        assert_eq!(motion(&svg), Some((vec![(9.0, 9.0), (8.0, 8.0)], None)));
+    }
+
+    #[test]
+    fn mpath_without_d_is_invalid() {
+        let svg = format!(
+            "<svg xmlns='{NS}'><rect>\
+             <animateMotion path='M9 9 L8 8' dur='1s'><mpath href='#p'/></animateMotion>\
+             </rect><path id='p'/></svg>"
+        );
+        assert_eq!(motion(&svg), None);
+    }
+
+    #[test]
+    fn mpath_motion_takes_key_points_and_rotate() {
+        let svg = format!(
+            "<svg xmlns='{NS}'><rect>\
+             <animateMotion dur='1s' keyPoints='1;0' keyTimes='0;1' calcMode='linear' \
+             rotate='auto-reverse'><mpath href='#p'/></animateMotion>\
+             </rect><path id='p' d='M0 0 L10 0'/></svg>"
+        );
+        with_motion(&svg, |node| {
+            let (AnimationKind::Motion(track), _) = parse_animate_motion(node).unwrap() else {
+                panic!("expected a motion animation");
+            };
+            let key_points: Vec<f32> = track
+                .key_points()
+                .unwrap()
+                .iter()
+                .map(|point| point.get())
+                .collect();
+            assert_eq!(key_points, [1.0, 0.0]);
+            assert!(matches!(track.rotate(), MotionRotate::AutoReverse));
+        });
     }
 
     #[test]
