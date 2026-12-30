@@ -42,19 +42,6 @@ pub(crate) fn parse_smil_timing<'a, 'input: 'a>(
     node: SvgNode<'a, 'input>,
     all_animations: &Animations<'a, 'input>,
 ) -> Timing {
-    if node.has_attribute(AId::Min) {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::UnsupportedTimingAttribute,
-            Some("min"),
-        );
-    }
-    if node.has_attribute(AId::Max) {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::UnsupportedTimingAttribute,
-            Some("max"),
-        );
-    }
-
     let mut visiting = vec![node];
     let begins = resolve_timing_list(node, AId::Begin, true, all_animations, &mut visiting);
     let ends = resolve_timing_list(node, AId::End, false, all_animations, &mut visiting);
@@ -64,7 +51,18 @@ pub(crate) fn parse_smil_timing<'a, 'input: 'a>(
     let fill = parse_fill(node);
     let admission = parse_restart(node);
     let active = active_duration(parsed_duration, limit, repeat_duration);
-    let intervals = build_intervals(&begins, &ends, active, admission);
+    let bounds = parse_bounds(node);
+    // An animation held past the end of its own duration isn't resolved.
+    if bounds
+        .min
+        .is_some_and(|min| active.is_some_and(|active| min > active))
+    {
+        crate::parser::animation::report::report(
+            crate::AnimationWarningCode::UnsupportedTimingAttribute,
+            Some("min"),
+        );
+    }
+    let intervals = build_intervals(&begins, &ends, active, bounds, admission);
     let iteration_dur = simple_duration(parsed_duration);
     let one_loop_end = iteration_dur.and_then(|duration| {
         intervals
@@ -147,6 +145,30 @@ pub(super) fn parse_repeat_dur<'a, 'input>(node: SvgNode<'a, 'input>) -> Option<
     parse_clock_value(value).filter(|seconds| *seconds > 0.0)
 }
 
+/// The `min` and `max` an active duration is held between, in seconds.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Bounds {
+    pub(super) min: Option<f32>,
+    pub(super) max: Option<f32>,
+}
+
+/// Parses `min` and `max`; both are ignored where `min` is over `max`, as SMIL says.
+pub(super) fn parse_bounds<'a, 'input>(node: SvgNode<'a, 'input>) -> Bounds {
+    let bound = |aid| {
+        node.attribute::<&str>(aid)
+            .and_then(parse_clock_value)
+            .filter(|seconds| *seconds > 0.0)
+    };
+    let bounds = Bounds {
+        min: bound(AId::Min),
+        max: bound(AId::Max),
+    };
+    match (bounds.min, bounds.max) {
+        (Some(min), Some(max)) if min > max => Bounds::default(),
+        _ => bounds,
+    }
+}
+
 pub(super) fn active_duration(
     duration: SimpleDuration,
     limit: Option<IterationLimit>,
@@ -202,6 +224,7 @@ fn build_intervals(
     begins: &[Begin],
     ends: &[Begin],
     active: Option<f32>,
+    bounds: Bounds,
     admission: Admission,
 ) -> Vec<Interval> {
     let mut begin_instants: Vec<f32> = begins.iter().filter_map(begin_instant).collect();
@@ -228,6 +251,15 @@ fn build_intervals(
         } else {
             active_end
         };
+
+        // `min` puts off an `end`, never past the active duration; `max` cuts it all short.
+        if let Some(min) = bounds.min {
+            let earliest = active_end.map_or(begin + min, |end| end.min(begin + min));
+            end = end.map(|end| end.max(earliest));
+        }
+        if let Some(max) = bounds.max {
+            end = Some(end.map_or(begin + max, |end| end.min(begin + max)));
+        }
 
         if matches!(admission, Admission::Always) {
             if let Some(&next_begin) = begin_instants.get(index + 1) {

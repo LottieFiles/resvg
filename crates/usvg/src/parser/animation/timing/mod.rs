@@ -157,17 +157,38 @@ mod tests {
     }
 
     #[test]
-    fn min_max_are_dropped_with_warning() {
+    fn a_min_past_the_active_duration_is_dropped_with_a_warning() {
         let svg = format!(
             "<svg xmlns='{NS}'><rect>\
-             <animate id='a' attributeName='opacity' begin='0s' dur='1s' min='1s' max='5s'/>\
+             <animate id='a' attributeName='opacity' begin='0s' dur='1s' min='2s' max='5s'/>\
              </rect></svg>"
         );
         let warnings = capture(|| {
             let _ = timing_of(&svg, "a");
         });
         assert!(warnings.contains(&"Unsupported SMIL timing attribute: 'min'.".to_string()));
-        assert!(warnings.contains(&"Unsupported SMIL timing attribute: 'max'.".to_string()));
+        assert_eq!(warnings.len(), 1);
+    }
+
+    #[test]
+    fn min_and_max_bound_the_active_duration() {
+        for (attributes, end) in [
+            ("dur='1s' repeatCount='3' max='1.5s'", 1.5),
+            ("dur='1s' repeatCount='indefinite' max='1.5s'", 1.5),
+            ("dur='1s' end='0.2s' min='0.6s'", 0.6),
+            ("dur='1s' end='0.8s' min='0.6s'", 0.8),
+            ("dur='1s' end='0.2s' min='0.6s' max='0.4s'", 0.2),
+        ] {
+            let svg = format!(
+                "<svg xmlns='{NS}'><rect><animate id='a' attributeName='opacity' {attributes}/></rect></svg>"
+            );
+            let timing = timing_of(&svg, "a");
+            assert_eq!(
+                timing.intervals()[0].interval().end(),
+                Some(end),
+                "{attributes}"
+            );
+        }
     }
 
     #[test]

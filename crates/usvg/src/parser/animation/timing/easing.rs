@@ -32,6 +32,12 @@ pub(crate) fn parse_easing<'a, 'input: 'a>(
                 return None;
             }
         },
+        // Each of n discrete values shows for an nth of the duration.
+        None if matches!(calc_mode, CalcMode::Discrete) && values_count > 1 => Some(
+            (0..values_count)
+                .map(|index| index as f32 / values_count as f32)
+                .collect(),
+        ),
         None => None,
     };
 

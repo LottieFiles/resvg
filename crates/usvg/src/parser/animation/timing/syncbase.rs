@@ -4,7 +4,9 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use super::intervals::{Begin, active_duration, parse_dur, parse_repeat_count, parse_repeat_dur};
+use super::intervals::{
+    Begin, active_duration, parse_bounds, parse_dur, parse_repeat_count, parse_repeat_dur,
+};
 use super::syntax::parse_begin_entry;
 use crate::parser::svgtree::{AId, NodeId, SvgNode};
 
@@ -189,7 +191,11 @@ fn resolve_end_instant<'a, 'input>(
         parse_dur(node),
         parse_repeat_count(node),
         parse_repeat_dur(node),
-    )?;
+    );
+    let active = match (active, parse_bounds(node).max) {
+        (Some(active), Some(max)) => active.min(max),
+        (active, max) => active.or(max)?,
+    };
     Some(begin + active)
 }
 
