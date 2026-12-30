@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0 OR MIT
 
 use crate::parser::converter;
-use crate::parser::svgtree::{AId, SvgNode};
+use crate::parser::svgtree::{AId, EId, SvgNode};
 use crate::tree::animation::{
     CssBox, CssOrigin, Direction, Interval, OriginComponent, TimedInterval, Timing,
 };
@@ -11,17 +11,20 @@ use super::super::scanner::split_top_level;
 use super::timing::{parse_finite, strip_suffix_ci};
 
 pub(crate) fn read_transform_origin(node: SvgNode, state: &converter::State) -> CssOrigin {
+    // (The outermost `svg` is a CSS box, which turns about its center unless told otherwise.)
+    let outermost = node.tag_name() == Some(EId::Svg) && node.parent_element().is_none();
+    let (initial, box_) = if outermost {
+        (OriginComponent::Percent(50.0), CssBox::Viewport)
+    } else {
+        (OriginComponent::Length(0.0), read_transform_box(node))
+    };
     match node.try_attribute::<svgtypes::TransformOrigin>(AId::TransformOrigin) {
         Some(origin) => CssOrigin::new(
             origin_component(origin.x_offset, node, state),
             origin_component(origin.y_offset, node, state),
-            read_transform_box(node),
+            box_,
         ),
-        None => CssOrigin::new(
-            OriginComponent::Length(0.0),
-            OriginComponent::Length(0.0),
-            read_transform_box(node),
-        ),
+        None => CssOrigin::new(initial, initial, box_),
     }
 }
 

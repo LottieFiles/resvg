@@ -123,6 +123,7 @@ impl CssOrigin {
                 (bounds.fill.x(), bounds.fill.y(), bounds.fill)
             }
             CssBox::View => (0.0, 0.0, bounds.view),
+            CssBox::Viewport => (bounds.view.x(), bounds.view.y(), bounds.view),
         };
         (
             resolve_origin_component(self.x, base_x, extent.width()),
@@ -153,6 +154,8 @@ pub(crate) enum CssBox {
     Fill,
     Stroke,
     View,
+    /// The outermost `svg`'s own box, which its `viewBox` fills.
+    Viewport,
 }
 
 /// A motion animation track.

@@ -96,6 +96,6 @@ pub(super) fn strip_suffix_ci<'a>(value: &'a str, suffix: &str) -> Option<&'a st
         return None;
     }
     let split = value.len() - suffix.len();
-    let (head, tail) = value.split_at(split);
+    let (head, tail) = value.split_at_checked(split)?;
     tail.eq_ignore_ascii_case(suffix).then_some(head)
 }

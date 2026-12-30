@@ -20,6 +20,8 @@ mod malformed_path;
 mod robustness;
 #[path = "animation/static_transform.rs"]
 mod static_transform;
+#[path = "animation/transforms.rs"]
+mod transforms;
 #[path = "animation/warnings.rs"]
 mod warnings;
 

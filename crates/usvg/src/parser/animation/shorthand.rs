@@ -212,7 +212,7 @@ fn strip_suffix_ci<'a>(token: &'a str, suffix: &str) -> Option<&'a str> {
         return None;
     }
     let split = token.len() - suffix.len();
-    let (head, tail) = token.split_at(split);
+    let (head, tail) = token.split_at_checked(split)?;
     tail.eq_ignore_ascii_case(suffix).then_some(head)
 }
 

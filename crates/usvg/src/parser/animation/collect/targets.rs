@@ -191,6 +191,13 @@ pub(super) fn map_target_kind(
         if let AnimationKind::Geometry(track) = kind {
             let static_x = target.convert_user_length(AId::X, state, Length::zero());
             let static_y = target.convert_user_length(AId::Y, state, Length::zero());
+            // (A `symbol`'s content already carries the element's own transform.)
+            let own =
+                if target.first_child().and_then(|child| child.tag_name()) == Some(EId::Symbol) {
+                    crate::Transform::default()
+                } else {
+                    target.resolve_element_transform(state)
+                };
             let keyframes = track
                 .keyframes()
                 .iter()
@@ -202,7 +209,12 @@ pub(super) fn map_target_kind(
                     };
                     crate::Keyframe::new(
                         keyframe.offset(),
-                        vec![TransformFunction::Translate(x, y)],
+                        vec![
+                            TransformFunction::Matrix(
+                                own.sx, own.ky, own.kx, own.sy, own.tx, own.ty,
+                            ),
+                            TransformFunction::Translate(x, y),
+                        ],
                         keyframe.timing_function().cloned(),
                     )
                 })
