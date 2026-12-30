@@ -21,7 +21,7 @@ pub(super) struct Contribution<'a> {
 /// per-attribute sandwich.
 pub(crate) fn sample_overrides(node_anim: &NodeAnimation, t: f32) -> SampledOverrides {
     let mut overrides = SampledOverrides::default();
-    if node_anim.base_hidden() {
+    if node_anim.base_hidden() || !node_anim.base_visible() {
         overrides.hidden = Some(true);
     }
     let mut image = ImageState::new(node_anim);

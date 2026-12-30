@@ -795,3 +795,90 @@ fn a_discrete_motion_holds_each_key_point() {
         Some((50, 0, 59, 9))
     );
 }
+
+#[test]
+fn an_animated_visibility_is_inherited() {
+    let set = |to: &str| format!(r#"<set attributeName="visibility" to="{to}" begin="1s"/>"#);
+    let (show, hide) = (set("visible"), set("hidden"));
+    let rect = r#"<rect width="20" height="20"/>"#;
+    let image = r#"<image width="20" height="20" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect width='20' height='20'/%3E%3C/svg%3E"/>"#;
+    let marked = r#"<path d="M10 10h1" marker-start="url(#m)"/>"#;
+    let overriding = r#"<rect width="20" height="20" visibility="visible"/>"#;
+    for (content, before, after) in [
+        (
+            format!(r#"<g visibility="hidden">{show}{rect}</g>"#),
+            false,
+            true,
+        ),
+        (
+            format!(r#"<g visibility="hidden">{show}<g>{image}</g></g>"#),
+            false,
+            true,
+        ),
+        (
+            format!(r#"<g visibility="hidden">{show}{marked}</g>"#),
+            false,
+            true,
+        ),
+        (format!("<g>{hide}{rect}</g>"), true, false),
+        (format!("<g>{hide}<g>{image}</g></g>"), true, false),
+        (format!("<g>{hide}{marked}</g>"), true, false),
+        (format!("<g>{hide}{overriding}</g>"), true, true),
+        (
+            format!(r#"<g>{hide}<g visibility="hidden">{show}{rect}</g></g>"#),
+            false,
+            true,
+        ),
+    ] {
+        let svg = format!(
+            r#"<svg width="40" height="40" xmlns="http://www.w3.org/2000/svg">
+                <marker id="m" markerUnits="userSpaceOnUse" markerWidth="20" markerHeight="20" refX="10" refY="10" overflow="visible"><rect width="20" height="20"/></marker>
+                {content}</svg>"#
+        );
+        for (time, shown) in [(0.5, before), (1.5, after)] {
+            assert_eq!(
+                alpha_at(&render_at_pixmap(&svg, time), 5, 5) > 0,
+                shown,
+                "{content} at {time}"
+            );
+        }
+    }
+}
+
+/// An animated `gradientTransform` paints what the same static one does, bounding box units
+/// and the gradient's own transform included.
+#[test]
+fn an_animated_gradient_transform_matches_the_static_one() {
+    let stops = r#"<stop offset="0" stop-color="red"/><stop offset="1" stop-color="blue"/>"#;
+    let svg = |own: &str, animation: &str| {
+        format!(
+            r#"<svg width="60" height="60" xmlns="http://www.w3.org/2000/svg">
+                <linearGradient id="l" gradientTransform="{own}">{stops}{animation}</linearGradient>
+                <radialGradient id="r" gradientTransform="{own}">{stops}{animation}</radialGradient>
+                <rect x="10" y="5" width="40" height="20" fill="url(#l)"/>
+                <rect x="10" y="30" width="40" height="20" stroke="url(#r)" stroke-width="8"/></svg>"#
+        )
+    };
+    for (own, animation, expected) in [
+        ("", r#"type="translate" to="0.5 0""#, "translate(0.5 0)"),
+        (
+            "rotate(90)",
+            r#"type="translate" to="0.5 0""#,
+            "translate(0.5 0)",
+        ),
+        (
+            "rotate(45)",
+            r#"type="translate" from="0 0" to="0.5 0" additive="sum""#,
+            "rotate(45) translate(0.5 0)",
+        ),
+    ] {
+        let animation = format!(
+            r#"<animateTransform attributeName="gradientTransform" {animation} dur="1s" fill="freeze"/>"#
+        );
+        assert!(
+            render_at_pixmap(&svg(own, &animation), 2.0).data()
+                == render_pixmap(&svg(expected, "")).data(),
+            "{animation} over '{own}'"
+        );
+    }
+}

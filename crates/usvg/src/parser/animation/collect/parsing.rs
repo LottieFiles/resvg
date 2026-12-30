@@ -13,7 +13,7 @@ use super::resolved::{
     parse_image_geometry_animation,
 };
 use super::targets::map_target_kind;
-use crate::parser::animation::values::SmilTransformType;
+use crate::parser::animation::values::{SmilTransformType, parse_number_list};
 use crate::parser::converter;
 use crate::parser::svgtree::{AId, EId, SvgNode};
 use crate::tree::animation::{Accumulate, Additive, Animation, AnimationSource, CalcMode, Easing};
@@ -37,7 +37,7 @@ pub(super) fn parse_animation(
             (kind, easing, additive, accumulate)
         }
         EId::AnimateTransform => {
-            let kind = parse_transform_type(node.attribute(AId::Type)?)?;
+            let kind = parse_transform_type(node.attribute(AId::Type).unwrap_or("translate"))?;
             let count = value_count(node, false);
             let easing = parse_easing(node, count)?;
             let values = parse_smil_transform_values(
@@ -54,7 +54,7 @@ pub(super) fn parse_animation(
                 accumulate,
                 easing.calc_mode(),
                 easing.key_times(),
-                None,
+                &static_transform_parameters(target, kind).unwrap_or_else(|| vec![0.0]),
             )?;
             let easing = with_calc_mode(easing, values.calc_mode);
             (values.kind, easing, values.additive, values.accumulate)
@@ -174,6 +174,20 @@ fn with_calc_mode(easing: Easing, calc_mode: CalcMode) -> Easing {
         Some(timing_function) => eased.with_timing_function(timing_function),
         None => eased,
     }
+}
+
+/// The parameters of `target`'s static transform where its first function is of `kind`: what a
+/// `to` alone animates from. From all zeros without one, as browsers do.
+fn static_transform_parameters(target: SvgNode, kind: SmilTransformType) -> Option<Vec<f32>> {
+    let attribute = match target.tag_name() {
+        Some(EId::LinearGradient | EId::RadialGradient) => AId::GradientTransform,
+        _ => AId::Transform,
+    };
+    let (function, rest) = target.attribute::<&str>(attribute)?.split_once('(')?;
+    let (parameters, _) = rest.split_once(')')?;
+    (parse_transform_type(function.trim())? == kind)
+        .then(|| parse_number_list(parameters))
+        .flatten()
 }
 
 fn parse_transform_type(value: &str) -> Option<SmilTransformType> {

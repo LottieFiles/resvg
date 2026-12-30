@@ -41,7 +41,16 @@ pub fn render_node(
             );
         }
         usvg::Node::Image(image) => {
-            crate::image::render(image, transform, pixmap);
+            #[cfg(feature = "animation")]
+            let hidden = ctx
+                .time
+                .zip(image.animation())
+                .and_then(|(t, anim)| crate::animation::compose::sample_overrides(anim, t).hidden);
+            #[cfg(not(feature = "animation"))]
+            let hidden = None;
+            if !hidden.unwrap_or(!image.is_visible()) {
+                crate::image::render(image, transform, pixmap);
+            }
         }
         usvg::Node::Text(text) => {
             render_group(text.flattened(), ctx, transform, pixmap);

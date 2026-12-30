@@ -17,6 +17,8 @@ use crate::tree::animation::{AnimationWarning, AnimationWarningCode};
 struct Collection {
     warnings: Vec<AnimationWarning>,
     elements: Vec<Option<String>>,
+    /// How many reports were made, repeated ones too.
+    reports: usize,
 }
 
 thread_local! {
@@ -87,6 +89,21 @@ pub(crate) fn report_on(code: AnimationWarningCode, element: Option<&str>, detai
     push(code, element, detail);
 }
 
+/// Runs `f`, reporting `code` where it returns nothing and reported nothing itself.
+pub(crate) fn or_report<T>(
+    code: AnimationWarningCode,
+    detail: Option<&str>,
+    f: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    let reports = || COLLECTIONS.with(|c| c.borrow().last().map(|collection| collection.reports));
+    let before = reports();
+    let value = f();
+    if value.is_none() && reports() == before {
+        report(code, detail);
+    }
+    value
+}
+
 fn push(code: AnimationWarningCode, element: Option<String>, detail: Option<&str>) {
     COLLECTIONS.with(|c| {
         let mut collections = c.borrow_mut();
@@ -95,6 +112,9 @@ fn push(code: AnimationWarningCode, element: Option<String>, detail: Option<&str
             element,
             detail: detail.map(str::to_string),
         };
+        if let Some(collection) = collections.last_mut() {
+            collection.reports += 1;
+        }
         match collections.last_mut() {
             Some(collection) if collection.warnings.contains(&warning) => {}
             Some(collection) => {

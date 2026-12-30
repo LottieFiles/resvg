@@ -95,6 +95,14 @@ pub(super) fn parse_stroke_dasharray_attribute(
                 .collect()
         },
     )?;
+    // No static dashes are zeros, as many as those animated to: browsers grow the dashes in.
+    let keyframes = match keyframes.as_slice() {
+        [start, end] if start.value().is_empty() => vec![
+            Keyframe::new(start.offset(), vec![0.0; end.value().len()], None),
+            end.clone(),
+        ],
+        _ => keyframes,
+    };
     let calc_mode = dasharray_calc_mode(&keyframes, calc_mode);
     Some(SmilValues {
         kind: AnimationKind::StrokeDasharray(Track::new(keyframes)),
@@ -149,7 +157,7 @@ fn parse_miterlimit(value: &str) -> Option<StrokeMiterlimit> {
     parse_number(value).map(StrokeMiterlimit::new)
 }
 
-pub(super) fn parse_number_list(value: &str) -> Option<Vec<f32>> {
+pub(crate) fn parse_number_list(value: &str) -> Option<Vec<f32>> {
     let mut list = Vec::new();
     for number in svgtypes::NumberListParser::from(value) {
         list.push(finite_f32(number.ok()?)?);

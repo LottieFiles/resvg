@@ -70,6 +70,10 @@ pub struct Cache {
     pub masks: HashMap<String, Arc<Mask>>,
     pub filters: HashMap<String, Arc<filter::Filter>>,
     pub paint: HashMap<String, Paint>,
+    /// Each element's own `visibility` animations, which its descendants inherit.
+    #[cfg(feature = "animation")]
+    pub(crate) visibility:
+        HashMap<crate::parser::svgtree::NodeId, Vec<Arc<crate::tree::animation::Animation>>>,
 
     /// How many references deep the conversion is (a clip path, a mask, a pattern or a filter's
     /// image being converted inside another's).
@@ -124,6 +128,8 @@ impl Cache {
             masks: HashMap::new(),
             filters: HashMap::new(),
             paint: HashMap::new(),
+            #[cfg(feature = "animation")]
+            visibility: HashMap::new(),
 
             links: 0,
 
@@ -904,14 +910,19 @@ pub(crate) fn convert_group(
     {
         let animations = super::animation::collect::wrapper_animations(node, state, cache);
         if !animations.is_empty() {
-            g.animation = Some(Box::new(NodeAnimation::new(
+            let mut animation = NodeAnimation::new(
                 animations,
                 super::animation::collect::base_hidden(node),
                 None,
                 None,
                 None,
                 None,
-            )));
+            );
+            // A text's spans are shown where its group is.
+            if node.tag_name() == Some(EId::Text) {
+                animation.base_visible = is_statically_visible(node);
+            }
+            g.animation = Some(Box::new(animation));
         }
     }
 
@@ -999,6 +1010,13 @@ pub(crate) fn convert_group(
     Some(g)
 }
 
+/// Whether the static `visibility` of `node`, its own or inherited, shows it.
+pub(crate) fn is_statically_visible(node: SvgNode) -> bool {
+    node.find_attribute::<Visibility>(AId::Visibility)
+        .unwrap_or_default()
+        == Visibility::Visible
+}
+
 fn convert_path(
     node: SvgNode,
     tiny_skia_path: Arc<tiny_skia_path::Path>,
@@ -1031,8 +1049,8 @@ fn convert_path(
     let fill_carrier = super::style::resolve_fill_carrier(node, has_bbox, state, cache);
     #[cfg(feature = "animation")]
     let stroke_carrier = super::style::resolve_stroke_carrier(node, has_bbox, state, cache);
-    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
-    let mut visible = visibility == Visibility::Visible;
+    let statically_visible = is_statically_visible(node);
+    let mut visible = statically_visible;
     let rendering_mode: ShapeRendering = node
         .find_attribute(AId::ShapeRendering)
         .unwrap_or(state.opt.shape_rendering);
@@ -1087,8 +1105,27 @@ fn convert_path(
         }
     }
 
+    #[cfg(feature = "animation")]
+    let animations = super::animation::collect::renderable_animations(node, state, cache);
+    // A path's markers show where it does.
+    #[cfg(feature = "animation")]
+    let marker_animations: Vec<_> = animations
+        .iter()
+        .filter(|animation| {
+            matches!(
+                animation.kind(),
+                crate::AnimationKind::Visibility(_) | crate::AnimationKind::Display(_)
+            )
+        })
+        .cloned()
+        .collect();
+    #[cfg(feature = "animation")]
+    let can_show_markers = statically_visible || !marker_animations.is_empty();
+    #[cfg(not(feature = "animation"))]
+    let can_show_markers = statically_visible;
+
     let mut marker = None;
-    if marker::is_valid(node) && visibility == Visibility::Visible {
+    if marker::is_valid(node) && can_show_markers {
         let mut marker_group = Group {
             abs_transform: parent.abs_transform,
             ..Group::empty()
@@ -1119,6 +1156,19 @@ fn convert_path(
             cache,
             &mut marker_group,
         );
+        #[cfg(feature = "animation")]
+        if !marker_animations.is_empty() {
+            let mut animation = NodeAnimation::new(
+                marker_animations,
+                super::animation::collect::base_hidden(node),
+                None,
+                None,
+                None,
+                None,
+            );
+            animation.base_visible = statically_visible;
+            marker_group.animation = Some(Box::new(animation));
+        }
         marker_group.calculate_bounding_boxes();
         marker = Some(marker_group);
     }
@@ -1151,7 +1201,6 @@ fn convert_path(
 
     #[cfg(feature = "animation")]
     {
-        let animations = super::animation::collect::renderable_animations(node, state, cache);
         if !animations.is_empty()
             || fill_carrier.is_some()
             || stroke_carrier.is_some()

@@ -1226,3 +1226,119 @@ fn tree_timing_visitor_preserves_distinct_resolved_gradient_clones() {
     assert_eq!(tree.linear_gradients().len(), 3);
     assert_eq!(durations, vec![7.0, 7.0, 7.0]);
 }
+
+/// A text shows with its group, so the group takes the `visibility` it inherits.
+#[test]
+#[cfg(feature = "text")]
+fn a_text_takes_an_inherited_visibility_animation_on_its_group() {
+    let mut options = Options::default();
+    options
+        .fontdb_mut()
+        .load_font_file("../resvg/tests/fonts/NotoSans-Regular.ttf")
+        .unwrap();
+    options.font_family = "Noto Sans".to_string();
+    let svg = format!(
+        "<svg xmlns='{NS}' width='9' height='9'><g visibility='hidden'>\
+         <set attributeName='visibility' to='visible' begin='1s'/><text y='9'>a</text></g></svg>"
+    );
+    let tree = Tree::from_str(&svg, &options).unwrap();
+    let [Node::Group(outer)] = tree.root().children() else {
+        panic!("expected the group");
+    };
+    assert!(outer.animation().is_none());
+    let [Node::Group(wrapper)] = outer.children() else {
+        panic!("expected the text's group");
+    };
+    let animation = wrapper.animation().expect("the inherited animation");
+    assert!(!animation.base_visible());
+    assert!(matches!(
+        animation.animations()[0].kind(),
+        AnimationKind::Visibility(_)
+    ));
+    let [Node::Text(text)] = wrapper.children() else {
+        panic!("expected the text");
+    };
+    assert!(text.chunks()[0].spans()[0].is_visible());
+}
+
+/// What a `to`, a `by` or no `type` leaves out has a value: the static one, zeros or `translate`.
+#[test]
+fn an_animation_starts_from_what_it_leaves_out() {
+    let transforms = |attributes: &str| {
+        let svg = format!(
+            "<svg xmlns='{NS}'><rect width='9' height='9' transform='translate(5 6) scale(2)'>\
+             <animateTransform attributeName='transform' {attributes} dur='1s'/></rect></svg>"
+        );
+        let tree = Tree::from_str(&svg, &Options::default()).unwrap();
+        assert_eq!(tree.animation_warnings(), [], "{attributes}");
+        let animation = first_animation(tree.root()).expect("an animation");
+        let AnimationKind::Transform(track) = animation.kind() else {
+            panic!("expected a transform");
+        };
+        let [first, last] = track.keyframes() else {
+            panic!("expected two keyframes");
+        };
+        (
+            first.value().clone(),
+            last.value().clone(),
+            matches!(animation.additive(), Additive::Sum),
+        )
+    };
+    let translate = |x, y| vec![TransformFunction::Translate(x, y)];
+    let scale = |scale| vec![TransformFunction::Scale(scale, scale)];
+    for (attributes, expected) in [
+        (
+            "type='translate' to='7 8'",
+            (translate(5.0, 6.0), translate(7.0, 8.0), false),
+        ),
+        ("type='scale' to='3'", (scale(0.0), scale(3.0), false)),
+        (
+            "type='translate' by='7 8'",
+            (translate(0.0, 0.0), translate(7.0, 8.0), true),
+        ),
+        ("type='scale' by='3'", (scale(0.0), scale(3.0), true)),
+        (
+            "from='1 2' to='7 8'",
+            (translate(1.0, 2.0), translate(7.0, 8.0), false),
+        ),
+    ] {
+        assert_eq!(
+            format!("{:?}", transforms(attributes)),
+            format!("{expected:?}"),
+            "{attributes}"
+        );
+    }
+}
+
+#[test]
+fn an_animation_with_nothing_to_animate_is_reported() {
+    let svg = format!(
+        "<svg xmlns='{NS}'><rect id='r' width='9' height='9' fill='none'>\
+         <animate attributeName='fill' to='red' dur='1s'/></rect></svg>"
+    );
+    let tree = Tree::from_str(&svg, &Options::default()).unwrap();
+    let [warning] = tree.animation_warnings() else {
+        panic!("expected one warning");
+    };
+    assert_eq!(
+        warning.code(),
+        usvg::AnimationWarningCode::IncompleteAnimation
+    );
+    assert_eq!(
+        (warning.element(), warning.detail()),
+        (Some("r"), Some("fill"))
+    );
+}
+
+fn first_animation(group: &usvg::Group) -> Option<&usvg::Animation> {
+    group
+        .animation()
+        .and_then(|animation| animation.animations().first())
+        .map(AsRef::as_ref)
+        .or_else(|| {
+            group.children().iter().find_map(|child| match child {
+                Node::Group(group) => first_animation(group),
+                _ => None,
+            })
+        })
+}

@@ -66,13 +66,14 @@ pub(crate) fn warn_text_animations(node: SvgNode, state: &converter::State) {
             .is_some_and(|target| target == node)
     });
     if nested || remote {
-        crate::parser::animation::report::on_element(node, || {
-            crate::parser::animation::report::report(
-                crate::AnimationWarningCode::TextAnimation,
-                None,
-            )
-        });
+        warn_text_animation(node);
     }
+}
+
+pub(crate) fn warn_text_animation(node: SvgNode) {
+    crate::parser::animation::report::on_element(node, || {
+        crate::parser::animation::report::report(crate::AnimationWarningCode::TextAnimation, None)
+    });
 }
 
 pub(crate) fn warn_filter_content_animations(node: SvgNode, state: &converter::State) {

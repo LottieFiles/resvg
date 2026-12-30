@@ -19,6 +19,7 @@ mod stroke;
 pub(crate) use attributes::{SmilTransformType, parse_smil_transform_values, parse_smil_values};
 pub(crate) use base_value::{BaseValue, SmilValues};
 pub(crate) use geometry::parse_resolved_geometry_values;
+pub(crate) use stroke::parse_number_list;
 
 /// `number` as an `f32`, or none where it doesn't fit in one (1e39 is infinity there).
 fn finite_f32(number: f64) -> Option<f32> {
@@ -474,7 +475,7 @@ mod tests {
             NONE,
             LINEAR,
             None,
-            None,
+            &[0.0],
         )
         .unwrap();
         match &result.kind {

@@ -214,6 +214,7 @@ impl ImageCarrierState {
 pub struct NodeAnimation {
     pub(crate) animations: Vec<Arc<Animation>>,
     pub(crate) base_hidden: bool,
+    pub(crate) base_visible: bool,
     pub(crate) path: Option<PathCarrierState>,
     pub(crate) fill: Option<FillCarrierState>,
     pub(crate) stroke: Option<StrokeCarrierState>,
@@ -235,6 +236,7 @@ impl NodeAnimation {
         Self {
             animations,
             base_hidden,
+            base_visible: true,
             path,
             fill,
             stroke,
@@ -252,6 +254,12 @@ impl NodeAnimation {
     /// Whether the node was `display:none` in the static document.
     pub fn base_hidden(&self) -> bool {
         self.base_hidden
+    }
+
+    /// Whether the static `visibility` shows what a group's `visibility` animations stand for:
+    /// a text's or a marker's. A path or an image has its own `is_visible`.
+    pub fn base_visible(&self) -> bool {
+        self.base_visible
     }
 
     /// The path carrier state, if any.

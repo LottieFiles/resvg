@@ -56,18 +56,18 @@ where
     };
 
     match (from, to, by) {
-        (Some(f), Some(t), None) => Some((two_keyframes(f, t), additive)),
+        (Some(f), Some(t), None) => Some((two_keyframes(f, t, key_times), additive)),
         (Some(f), None, Some(b)) => {
             if !supports_delta {
                 warn_invalid_value(forms.by.unwrap_or_default().trim());
                 return None;
             }
             let end = delta_add(&f, &b);
-            Some((two_keyframes(f, end), Additive::Replace))
+            Some((two_keyframes(f, end, key_times), Additive::Replace))
         }
         (None, Some(t), None) => {
             let base = base?;
-            Some((two_keyframes(base, t), Additive::Replace))
+            Some((two_keyframes(base, t, key_times), Additive::Replace))
         }
         (None, None, Some(b)) => {
             if !supports_delta {
@@ -77,10 +77,10 @@ where
             if is_geometry {
                 let base = base?;
                 let end = delta_add(&base, &b);
-                Some((two_keyframes(base, end), Additive::Replace))
+                Some((two_keyframes(base, end, key_times), Additive::Replace))
             } else {
                 let zero = sum_zero?;
-                Some((two_keyframes(zero, b), Additive::Sum))
+                Some((two_keyframes(zero, b, key_times), Additive::Sum))
             }
         }
         (Some(f), None, None) => {
@@ -122,11 +122,16 @@ where
 }
 
 /// Builds the two-keyframe track shared by the `from`/`to` and `by` forms.
-fn two_keyframes<T: Clone>(start: T, end: T) -> Vec<Keyframe<T>> {
-    vec![
-        Keyframe::new(NormalizedF32::ZERO, start, None),
-        Keyframe::new(NormalizedF32::ONE, end, None),
-    ]
+fn two_keyframes<T: Clone>(
+    start: T,
+    end: T,
+    key_times: Option<&[NormalizedF32]>,
+) -> Vec<Keyframe<T>> {
+    uniform_offsets(2, key_times)
+        .into_iter()
+        .zip([start, end])
+        .map(|(offset, value)| Keyframe::new(offset, value, None))
+        .collect()
 }
 
 /// Computes keyframe offsets, honoring `keyTimes` when it matches the count.

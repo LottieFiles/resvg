@@ -38,7 +38,13 @@ pub(crate) fn collect_animations(
 ) -> Vec<Arc<Animation>> {
     animation_nodes(node, all_animations)
         .into_iter()
-        .filter_map(|animation| parse_animation(node, animation, all_animations, state, cache))
+        .filter_map(|animation| {
+            crate::parser::animation::report::or_report(
+                crate::AnimationWarningCode::IncompleteAnimation,
+                animation.attribute::<&str>(AId::AttributeName),
+                || parse_animation(node, animation, all_animations, state, cache),
+            )
+        })
         .collect()
 }
 
@@ -48,10 +54,37 @@ pub(crate) fn wrapper_animations(
     cache: &mut converter::Cache,
 ) -> Vec<Arc<Animation>> {
     let group_target = matches!(node.tag_name(), Some(EId::G | EId::Svg | EId::Use));
-    collect_node_animations(node, state, cache)
-        .into_iter()
-        .filter(|animation| group_target || is_wrapper_kind(animation.kind()))
-        .collect()
+    let mut animations = collect_node_animations(node, state, cache);
+    animations.retain(|animation| {
+        !matches!(animation.kind(), AnimationKind::Visibility(_))
+            && (group_target || is_wrapper_kind(animation.kind()))
+    });
+    if node.tag_name() == Some(EId::Text) {
+        animations.extend(visibility_animations(node, state, cache));
+    }
+    animations
+}
+
+/// The animations of the `visibility` that shows `node`: its own, or those it inherits from the
+/// nearest ancestor that animates or sets one. A group's own hides nothing by itself, as a
+/// descendant can set another.
+pub(crate) fn visibility_animations(
+    node: SvgNode,
+    state: &converter::State,
+    cache: &mut converter::Cache,
+) -> Vec<Arc<Animation>> {
+    for ancestor in node.ancestors() {
+        if !cache.visibility.contains_key(&ancestor.id()) {
+            let mut own = collect_node_animations(ancestor, state, cache);
+            own.retain(|animation| matches!(animation.kind(), AnimationKind::Visibility(_)));
+            cache.visibility.insert(ancestor.id(), own);
+        }
+        let own = &cache.visibility[&ancestor.id()];
+        if !own.is_empty() || ancestor.has_attribute(AId::Visibility) {
+            return own.clone();
+        }
+    }
+    Vec::new()
 }
 
 pub(crate) fn renderable_animations(
@@ -59,12 +92,14 @@ pub(crate) fn renderable_animations(
     state: &converter::State,
     cache: &mut converter::Cache,
 ) -> Vec<Arc<Animation>> {
-    collect_node_animations(node, state, cache)
-        .into_iter()
-        .filter(|animation| {
-            !is_wrapper_kind(animation.kind()) && !is_image_geometry_kind(animation.kind())
-        })
-        .collect()
+    let mut animations = collect_node_animations(node, state, cache);
+    animations.retain(|animation| {
+        !is_wrapper_kind(animation.kind())
+            && !is_image_geometry_kind(animation.kind())
+            && !matches!(animation.kind(), AnimationKind::Visibility(_))
+    });
+    animations.extend(visibility_animations(node, state, cache));
+    animations
 }
 
 pub(crate) fn image_root_animations(

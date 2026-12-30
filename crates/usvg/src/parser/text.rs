@@ -277,7 +277,7 @@ fn collect_text_chunks_impl(
             }
         }
 
-        let visibility: Visibility = parent.find_attribute(AId::Visibility).unwrap_or_default();
+        let visible = is_span_visible(parent, state, cache);
 
         let span = TextSpan {
             start: 0,
@@ -291,7 +291,7 @@ fn collect_text_chunks_impl(
             apply_kerning,
             font_optical_sizing,
             decoration: resolve_decoration(parent, state, cache),
-            visible: visibility == Visibility::Visible,
+            visible,
             dominant_baseline,
             alignment_baseline: parent
                 .find_attribute(AId::AlignmentBaseline)
@@ -360,6 +360,33 @@ fn collect_text_chunks_impl(
             iter_state.chunk_bytes_count += char_len;
         }
     }
+}
+
+/// Whether the static `visibility` shows a span. One that inherits an animated `visibility` is
+/// always visible: its text's group, which carries the animation, shows and hides it.
+#[cfg_attr(not(feature = "animation"), allow(unused_variables))]
+fn is_span_visible(span: SvgNode, state: &converter::State, cache: &mut converter::Cache) -> bool {
+    let visible = converter::is_statically_visible(span);
+    #[cfg(feature = "animation")]
+    if let Some(text) = span
+        .ancestors()
+        .find(|node| node.tag_name() == Some(EId::Text))
+    {
+        if !super::animation::collect::visibility_animations(text, state, cache).is_empty() {
+            let own = span
+                .ancestors()
+                .take_while(|node| *node != text)
+                .any(|node| node.has_attribute(AId::Visibility));
+            if !own {
+                return true;
+            }
+            if visible {
+                // Shown whatever its text does, but the text's group hides it too.
+                super::animation::collect::warn_text_animation(text);
+            }
+        }
+    }
+    visible
 }
 
 fn resolve_text_flow(node: SvgNode, state: &converter::State) -> Option<TextFlow> {

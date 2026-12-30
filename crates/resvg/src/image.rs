@@ -6,10 +6,6 @@ pub fn render(
     transform: tiny_skia::Transform,
     pixmap: &mut tiny_skia::PixmapMut,
 ) {
-    if !image.is_visible() {
-        return;
-    }
-
     render_inner(image.kind(), transform, image.rendering_mode(), pixmap);
 }
 

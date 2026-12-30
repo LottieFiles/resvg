@@ -34,7 +34,15 @@ pub(super) fn base_value(node: SvgNode, name: &str, state: &converter::State) ->
         "stroke-dashoffset" => {
             BaseValue::Number(node.resolve_length(AId::StrokeDashoffset, state, 0.0))
         }
-        "stroke-dasharray" => BaseValue::Numbers(Vec::new()),
+        // As written: an odd list isn't doubled, as the animation's own aren't.
+        "stroke-dasharray" => BaseValue::Numbers(
+            node.ancestors()
+                .find(|ancestor| ancestor.has_attribute(AId::StrokeDasharray))
+                .and_then(|ancestor| {
+                    crate::parser::units::convert_list(ancestor, AId::StrokeDasharray, state)
+                })
+                .unwrap_or_default(),
+        ),
         "stroke-miterlimit" => BaseValue::Miterlimit(StrokeMiterlimit::new(
             node.find_attribute(AId::StrokeMiterlimit).unwrap_or(4.0),
         )),

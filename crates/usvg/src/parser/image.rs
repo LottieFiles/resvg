@@ -9,7 +9,7 @@ use super::svgtree::{AId, SvgNode};
 use super::{OptionLog, Options, converter};
 use crate::{
     ClipPath, Group, Image, ImageKind, ImageRendering, Node, NonZeroRect, Path, Size, Transform,
-    Tree, Visibility,
+    Tree,
 };
 #[cfg(feature = "animation")]
 use crate::{ImageCarrierState, NodeAnimation};
@@ -152,8 +152,7 @@ pub(crate) fn convert(
 
     let kind = get_href_data(href, state)?;
 
-    let visibility: Visibility = node.find_attribute(AId::Visibility).unwrap_or_default();
-    let visible = visibility == Visibility::Visible;
+    let visible = converter::is_statically_visible(node);
 
     let rendering_mode = node
         .find_attribute(AId::ImageRendering)

@@ -41,9 +41,11 @@ pub enum AnimationWarningCode {
     NotInterpolable,
     /// A value that doesn't parse.
     InvalidValue,
+    /// An animation with nothing to animate, or nowhere to animate from or to.
+    IncompleteAnimation,
     /// A geometry value that doesn't parse.
     InvalidGeometryValue,
-    /// An `animateMotion` without a `path` attribute (`mpath`, `values`, `from`, `to`, `by`).
+    /// An `animateMotion` with nowhere to go: no `mpath`, `path`, `values`, `to` or `by`.
     UnsupportedMotionForm,
     /// An `animateMotion` path or `keyPoints` that doesn't parse or fit.
     InvalidMotionPath,
@@ -51,7 +53,7 @@ pub enum AnimationWarningCode {
     InvalidStopColor,
     /// `keyTimes` or `keySplines` that don't parse or fit.
     InvalidTiming,
-    /// A SMIL timing attribute that isn't applied (`min`, `max`).
+    /// A SMIL timing attribute that isn't applied (a `min` past the active duration).
     UnsupportedTimingAttribute,
     /// A `begin` or `end` value that can't be resolved (an event, an access key, a wall clock).
     UnsupportedBeginEnd,
@@ -82,6 +84,7 @@ impl AnimationWarningCode {
             | Self::UnterminatedKeyframes
             | Self::ExternalCss
             | Self::InvalidValue
+            | Self::IncompleteAnimation
             | Self::InvalidGeometryValue
             | Self::UnsupportedMotionForm
             | Self::InvalidMotionPath
@@ -110,6 +113,7 @@ impl AnimationWarningCode {
                 "Animation values are not interpolable; using discrete interpolation"
             }
             Self::InvalidValue => "Invalid animation value",
+            Self::IncompleteAnimation => "Incomplete animation",
             Self::InvalidGeometryValue => "Invalid geometry animation value",
             Self::UnsupportedMotionForm => "Unsupported animateMotion form",
             Self::InvalidMotionPath => "Invalid animateMotion path",

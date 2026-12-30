@@ -21,7 +21,7 @@ pub(super) struct AttributeContext<'a> {
     pub(super) base_value: &'a BaseValue,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum SmilTransformType {
     Translate,
     Scale,
@@ -95,6 +95,7 @@ pub(crate) fn parse_smil_values(
 
 /// Parses an `<animateTransform>` value animation for a given transform `kind`.
 ///
+/// `base_params` are what a `to` alone animates from.
 /// `gradient` selects between the `transform` and `gradientTransform` targets.
 pub(crate) fn parse_smil_transform_values(
     kind: SmilTransformType,
@@ -107,7 +108,7 @@ pub(crate) fn parse_smil_transform_values(
     accumulate: Accumulate,
     calc_mode: CalcMode,
     key_times: Option<&[NormalizedF32]>,
-    base_params: Option<&[f32]>,
+    base_params: &[f32],
 ) -> Option<SmilValues> {
     let forms = Forms {
         values: values_str,
@@ -122,8 +123,8 @@ pub(crate) fn parse_smil_transform_values(
         additive,
         false,
         true,
-        None,
-        base_params.map(<[f32]>::to_vec),
+        Some(vec![0.0]),
+        Some(base_params.to_vec()),
         |s| warned(parse_number_list(s), s),
         |a, b| {
             let len = a.len().max(b.len());
