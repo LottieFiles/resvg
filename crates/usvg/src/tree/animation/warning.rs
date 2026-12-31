@@ -65,6 +65,9 @@ pub enum AnimationWarningCode {
     InvalidAnimationShorthand,
     /// A `stroke-width` animation on an element without a stroke, which draws nothing.
     StrokeWidthWithoutStroke,
+    /// A shape whose outline changes its commands as a length changes, so it jumps between
+    /// key frames.
+    SteppedGeometry,
 }
 
 impl AnimationWarningCode {
@@ -74,6 +77,7 @@ impl AnimationWarningCode {
             Self::NotInterpolable | Self::StrokeWidthWithoutStroke => AnimationFidelity::Exact,
             Self::UnsupportedAccumulate
             | Self::InvalidStopColor
+            | Self::SteppedGeometry
             | Self::UnsupportedTimingAttribute => AnimationFidelity::Approximate,
             Self::TextAnimation
             | Self::FilterContentAnimation
@@ -127,6 +131,7 @@ impl AnimationWarningCode {
             Self::StrokeWidthWithoutStroke => {
                 "Stroke width animation on an element without a stroke has no effect"
             }
+            Self::SteppedGeometry => "The shape jumps between its key frames",
         }
     }
 }

@@ -311,9 +311,16 @@ fn typed_keyframes<T: Clone>(
         .iter()
         .copied()
         .filter_map(|(offset, value, timing)| {
+            let parsed = parse(value.trim());
+            if parsed.is_none() {
+                crate::parser::animation::report::report(
+                    crate::AnimationWarningCode::InvalidValue,
+                    Some(value),
+                );
+            }
             Some(Keyframe::new(
                 NormalizedF32::new_clamped(offset),
-                parse(value.trim())?,
+                parsed?,
                 timing.and_then(parse_timing_function),
             ))
         })

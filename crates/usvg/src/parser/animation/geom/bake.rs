@@ -142,10 +142,13 @@ fn bake_geometry_animation_inner(
     let calc_mode = if interpolable {
         calc_mode
     } else {
-        crate::parser::animation::report::report(
-            crate::AnimationWarningCode::NotInterpolable,
-            None,
-        );
+        // (Browsers step between two `d` or `points` lists that differ too.)
+        let code = if matches!(attribute_name, "d" | "points") {
+            crate::AnimationWarningCode::NotInterpolable
+        } else {
+            crate::AnimationWarningCode::SteppedGeometry
+        };
+        crate::parser::animation::report::report(code, None);
         CalcMode::Discrete
     };
 

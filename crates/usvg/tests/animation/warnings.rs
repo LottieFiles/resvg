@@ -113,6 +113,55 @@ fn an_element_without_an_id_is_named_by_no_id() {
 }
 
 #[test]
+fn a_css_value_that_doesnt_parse_is_named() {
+    for (value, animated) in [
+        ("translate3d(80px,0,0)", false),
+        ("scale3d(2,2,1)", false),
+        ("translate(50%,0)", false),
+        ("translate(2em,0)", false),
+        ("translate(calc(10px + 5px),0)", false),
+    ] {
+        let tree = parse(&format!(
+            "<style>@keyframes m {{ to {{ transform: {value} }} }} #r {{ animation: m 1s linear infinite }}</style><rect id='r' width='4' height='4'/>"
+        ));
+
+        assert!(
+            codes(&tree).contains(&(AnimationWarningCode::InvalidValue, Some("r"), Some(value))),
+            "{value}: {:?}",
+            codes(&tree)
+        );
+        assert_eq!(
+            !path(&tree.root().children()[0]).animations().is_empty(),
+            animated,
+            "{value}"
+        );
+    }
+}
+
+#[test]
+fn a_shape_length_whose_outline_changes_commands_is_approximate() {
+    let stepped = parse(
+        "<rect id='r' rx='5' width='0' height='20'><animate attributeName='width' from='0' to='80' dur='1s' fill='freeze'/></rect>",
+    );
+    let path_data = parse(
+        "<path id='p' d='M0 0H4'><animate attributeName='d' values='M0 0H4;M0 0H4V4Z' dur='1s'/></path>",
+    );
+
+    assert_eq!(
+        codes(&stepped),
+        [(AnimationWarningCode::SteppedGeometry, Some("r"), None)]
+    );
+    assert_eq!(
+        stepped.animation_warnings()[0].fidelity(),
+        AnimationFidelity::Approximate
+    );
+    assert_eq!(
+        codes(&path_data),
+        [(AnimationWarningCode::NotInterpolable, Some("p"), None)]
+    );
+}
+
+#[test]
 fn a_still_svg_has_no_warnings() {
     let tree = parse("<rect width='4' height='4'/>");
 
